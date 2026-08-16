@@ -1,3 +1,4 @@
+// Server entry point
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -65,6 +66,14 @@ app.use('/api/budgets', budgetRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/admin', adminRoutes);
+
+// Fallback Alias Routes (supports requests missing /api prefix)
+app.use('/auth', authRoutes);
+app.use('/transactions', transactionRoutes);
+app.use('/budgets', budgetRoutes);
+app.use('/analytics', analyticsRoutes);
+app.use('/users', userRoutes);
+app.use('/admin', adminRoutes);
 
 // 404 handler
 app.use((req, res) => {
