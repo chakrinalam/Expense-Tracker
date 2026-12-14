@@ -4,6 +4,7 @@ services:
     env: node
     buildCommand: npm install
     startCommand: npm start
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
@@ -13,5 +14,7 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      - key: JWT_EXPIRE
+        value: 7d
       - key: CLIENT_URL
         sync: false

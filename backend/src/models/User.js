@@ -36,6 +36,18 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    currency: {
+      type: String,
+      default: 'INR',
+    },
+    customExpenseCategories: {
+      type: [String],
+      default: [],
+    },
+    customIncomeCategories: {
+      type: [String],
+      default: [],
+    },
   },
   { timestamps: true }
 );

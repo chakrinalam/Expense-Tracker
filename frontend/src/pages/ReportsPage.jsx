@@ -1,182 +1,295 @@
-import { useState, useEffect } from 'react';
-import { analyticsService, transactionService, budgetService } from '../services/services';
-import { formatCurrency, getMonthName, getCurrentMonthYear } from '../utils/helpers';
+import { useState, useEffect, useCallback } from 'react';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { reportsService } from '../services/services';
+import { formatCurrency, formatPdfINR } from '../utils/helpers';
 import toast from 'react-hot-toast';
-import { Download, FileText, Calendar } from 'lucide-react';
+import { Download, FileText, FileSpreadsheet } from 'lucide-react';
+
+const PERIODS = [
+  { label: 'This Month', value: 'this_month' },
+  { label: 'Last Month', value: 'last_month' },
+  { label: 'Last 3 Months', value: 'last_3_months' },
+  { label: 'This Year', value: 'this_year' },
+  { label: 'All Time', value: 'all' },
+  { label: 'Custom', value: 'custom' },
+];
+
+const REPORT_TYPES = [
+  { label: 'Complete Financial Report', value: 'all' },
+  { label: 'Category-Wise Expenses', value: 'expense' },
+  { label: 'Income Report', value: 'income' },
+  { label: 'Lending & Borrowing', value: 'lending' },
+  { label: 'Outstanding Balances', value: 'outstanding' },
+];
 
 const ReportsPage = () => {
-  const { month, year } = getCurrentMonthYear();
-  const [summary, setSummary] = useState(null);
-  const [categories, setCategories] = useState([]);
-  const [budgets, setBudgets] = useState([]);
-  const [txStats, setTxStats] = useState({ total: 0, income: 0, expense: 0 });
+  const [period, setPeriod] = useState('this_month');
+  const [reportType, setReportType] = useState('all');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const fetchReport = useCallback(async () => {
+    if (period === 'custom' && (!customStart || !customEnd)) return;
+    setLoading(true);
+    try {
+      const params =
+        period === 'custom'
+          ? { period, startDate: customStart, endDate: customEnd }
+          : { period };
+      const { data } = await reportsService.getSummary(params);
+      setReport(data.data);
+    } catch {
+      toast.error('Failed to load report');
+    } finally {
+      setLoading(false);
+    }
+  }, [period, customStart, customEnd]);
+
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [sumRes, catRes, budgRes, allTxRes, incRes, expRes] = await Promise.all([
-          analyticsService.getSummary({ period: 'this_month' }),
-          analyticsService.getCategories({ period: 'this_month' }),
-          budgetService.getAll({ month, year }),
-          transactionService.getAll({ limit: 1 }),
-          transactionService.getAll({ type: 'income', limit: 1 }),
-          transactionService.getAll({ type: 'expense', limit: 1 }),
-        ]);
-        setSummary(sumRes.data.data);
-        setCategories(catRes.data.data);
-        setBudgets(budgRes.data.data);
-        setTxStats({
-          total: allTxRes.data.pagination.total,
-          income: incRes.data.pagination.total,
-          expense: expRes.data.pagination.total,
-        });
-      } catch {
-        toast.error('Failed to load report data');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
-  }, []);
+    fetchReport();
+  }, [fetchReport]);
 
-  const handleDownload = () => {
-    const lines = [
-      `ExpenseFlow - Monthly Financial Report`,
-      `Period: ${getMonthName(month)} ${year}`,
-      `Generated: ${new Date().toLocaleDateString('en-IN')}`,
-      ``,
-      `=== MONTHLY SUMMARY ===`,
-      `Total Income: ${formatCurrency(summary?.totalIncome)}`,
-      `Total Expenses: ${formatCurrency(summary?.totalExpenses)}`,
-      `Net Savings: ${formatCurrency(summary?.savings)}`,
-      `Avg Daily Spending: ${formatCurrency(summary?.avgDailySpending)}`,
-      ``,
-      `=== TRANSACTIONS ===`,
-      `Total Transactions: ${txStats.total}`,
-      `Income Transactions: ${txStats.income}`,
-      `Expense Transactions: ${txStats.expense}`,
-      ``,
-      `=== CATEGORY BREAKDOWN ===`,
-      ...categories.map((c) => `${c.category}: ${formatCurrency(c.total)} (${c.percentage}%)`),
-      ``,
-      `=== BUDGET OVERVIEW ===`,
-      ...budgets.map((b) => `${b.category}: Spent ${formatCurrency(b.spent)} of ${formatCurrency(b.amount)} (${b.percentage}%)`),
-    ];
+  const handleCsvExport = async () => {
+    try {
+      const params = {
+        reportType,
+        period,
+        ...(period === 'custom' && { startDate: customStart, endDate: customEnd }),
+      };
+      const response = await reportsService.exportCsv(params);
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ExpenseFlow-${reportType}-${period}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('CSV report downloaded!');
+    } catch {
+      toast.error('Failed to export CSV');
+    }
+  };
 
-    const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `ExpenseFlow-Report-${getMonthName(month)}-${year}.txt`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    toast.success('Report downloaded!');
+  const handlePdfExport = () => {
+    if (!report) return;
+    const doc = new jsPDF();
+    doc.setFontSize(18);
+    doc.text('ExpenseFlow Financial Report', 14, 18);
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text(
+      `Period: ${period.replace(/_/g, ' ').toUpperCase()} | Generated: ${new Date().toLocaleDateString('en-IN')}`,
+      14,
+      25
+    );
+
+    const ps = report.personalSummary || {};
+    const lb = report.lendingBorrowingSummary || {};
+
+    autoTable(doc, {
+      startY: 32,
+      head: [['Financial Metric', 'Amount (INR)']],
+      body: [
+        ['Total Income', formatPdfINR(ps.totalIncome)],
+        ['Total Expenses', formatPdfINR(ps.totalExpenses)],
+        ['Net Savings', formatPdfINR(ps.netSavings)],
+        ['Money Given (Period)', formatPdfINR(lb.periodLent)],
+        ['Received Back (Period)', formatPdfINR(lb.periodReceivedBack)],
+        ['Outstanding Receivables (All-Time)', formatPdfINR(lb.outstandingReceivable)],
+        ['Outstanding Payables (All-Time)', formatPdfINR(lb.outstandingPayable)],
+      ],
+      theme: 'striped',
+      headStyles: { fillColor: [79, 70, 229] },
+    });
+
+    if (report.expenseCategories?.length && (reportType === 'all' || reportType === 'expense')) {
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 10,
+        head: [['Expense Category', 'Total (INR)', 'Share %']],
+        body: report.expenseCategories.map((c) => [c.category, formatPdfINR(c.total), `${c.percentage}%`]),
+        headStyles: { fillColor: [239, 68, 68] },
+      });
+    }
+
+    if (report.incomeCategories?.length && (reportType === 'all' || reportType === 'income')) {
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 10,
+        head: [['Income Category', 'Total (INR)', 'Share %']],
+        body: report.incomeCategories.map((c) => [c.category, formatPdfINR(c.total), `${c.percentage}%`]),
+        headStyles: { fillColor: [16, 185, 129] },
+      });
+    }
+
+    if (report.personBalances?.length && (reportType === 'all' || reportType === 'lending' || reportType === 'outstanding')) {
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 10,
+        head: [['Person', 'Given', 'Received', 'Receivable', 'Borrowed', 'Repaid', 'Payable']],
+        body: report.personBalances.map((p) => [
+          p.name,
+          formatPdfINR(p.totalGiven),
+          formatPdfINR(p.totalReceivedBack),
+          formatPdfINR(p.outstandingReceivable),
+          formatPdfINR(p.totalBorrowed),
+          formatPdfINR(p.totalRepaid),
+          formatPdfINR(p.outstandingPayable),
+        ]),
+        headStyles: { fillColor: [2, 132, 199] },
+      });
+    }
+
+    doc.save(`ExpenseFlow-${reportType}-${period}.pdf`);
+    toast.success('PDF report downloaded!');
   };
 
   const StatRow = ({ label, value, color }) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border)' }}>
-      <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{label}</span>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+      <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{label}</span>
       <strong style={{ fontSize: 14, color: color || 'var(--text-primary)' }}>{value}</strong>
     </div>
   );
 
   return (
-    <div className="animate-fade-in" style={{ paddingBottom: 40 }}>
-      <div style={{ marginBottom: 24, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+    <div className="animate-fade-in">
+      <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h2 style={{ fontSize: 24, fontWeight: 800 }}>Financial Reports</h2>
+          <h2 style={{ fontSize: 22, fontWeight: 800 }}>Financial Reports &amp; Exports</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-            <Calendar size={14} style={{ display: 'inline', marginRight: 4 }} />
-            {getMonthName(month)} {year}
+            Download INR-formatted CSV &amp; PDF reports for income, expenses, and lending balances
           </p>
         </div>
-        <button className="btn btn-primary" onClick={handleDownload} id="download-report-btn">
-          <Download size={16} /> Download Report
-        </button>
+
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button className="btn btn-secondary" onClick={handleCsvExport} disabled={loading} id="export-csv-btn">
+            <FileSpreadsheet size={16} /> Export CSV
+          </button>
+          <button className="btn btn-primary" onClick={handlePdfExport} disabled={loading || !report} id="export-pdf-btn">
+            <Download size={16} /> Export PDF
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Controls */}
+      <div className="card" style={{ marginBottom: 20, padding: '16px 18px' }}>
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {PERIODS.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => setPeriod(p.value)}
+                className={`btn btn-sm ${period === p.value ? 'btn-primary' : 'btn-secondary'}`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            className="form-input"
+            value={reportType}
+            onChange={(e) => setReportType(e.target.value)}
+            style={{ width: 240 }}
+          >
+            {REPORT_TYPES.map((rt) => (
+              <option key={rt.value} value={rt.value}>{rt.label}</option>
+            ))}
+          </select>
+        </div>
+
+        {period === 'custom' && (
+          <div style={{ display: 'flex', gap: 12, marginTop: 12, flexWrap: 'wrap' }}>
+            <input type="date" className="form-input" value={customStart} onChange={(e) => setCustomStart(e.target.value)} style={{ width: 160 }} />
+            <input type="date" className="form-input" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} style={{ width: 160 }} />
+          </div>
+        )}
       </div>
 
       {loading ? (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-          {Array(4).fill(0).map((_, i) => (
-            <div key={i} style={{ height: 200 }} className="skeleton" />
-          ))}
+        <div className="responsive-2col">
+          {Array(4).fill(0).map((_, i) => <div key={i} style={{ height: 200 }} className="skeleton" />)}
         </div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-          {/* Monthly Summary */}
+      ) : report && (
+        <div className="responsive-2col">
+          {/* Personal Finance Summary */}
           <div className="card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-              <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(99,102,241,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <FileText size={18} color="#6366f1" />
-              </div>
-              <h3 style={{ fontSize: 15, fontWeight: 700 }}>Monthly Summary</h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
+              <FileText size={18} color="#4f46e5" />
+              <h3 style={{ fontSize: 15, fontWeight: 700 }}>Personal Income &amp; Expense Summary</h3>
             </div>
-            <StatRow label="Total Income" value={formatCurrency(summary?.totalIncome)} color="#10b981" />
-            <StatRow label="Total Expenses" value={formatCurrency(summary?.totalExpenses)} color="#ef4444" />
-            <StatRow label="Net Savings" value={formatCurrency(summary?.savings)} color={summary?.savings >= 0 ? '#10b981' : '#ef4444'} />
-            <StatRow label="Avg Daily Spending" value={formatCurrency(summary?.avgDailySpending)} />
-            <StatRow label="Savings Rate" value={summary?.totalIncome > 0 ? `${Math.round((summary.savings / summary.totalIncome) * 100)}%` : 'N/A'} color="#6366f1" />
+            <StatRow label="Total Income" value={formatCurrency(report.personalSummary.totalIncome)} color="#10b981" />
+            <StatRow label="Total Expenses" value={formatCurrency(report.personalSummary.totalExpenses)} color="#ef4444" />
+            <StatRow
+              label="Net Personal Savings"
+              value={formatCurrency(report.personalSummary.netSavings)}
+              color={report.personalSummary.netSavings >= 0 ? '#10b981' : '#ef4444'}
+            />
+            <StatRow label="Income Entries" value={report.personalSummary.incomeCount} />
+            <StatRow label="Expense Entries" value={report.personalSummary.expenseCount} />
           </div>
 
-          {/* Transaction Summary */}
+          {/* Lending & Borrowing Summary */}
           <div className="card">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-              <div style={{ width: 36, height: 36, borderRadius: 10, background: 'rgba(16,185,129,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <FileText size={18} color="#10b981" />
-              </div>
-              <h3 style={{ fontSize: 15, fontWeight: 700 }}>Transaction Summary</h3>
-            </div>
-            <StatRow label="Total Transactions" value={txStats.total} />
-            <StatRow label="Income Entries" value={txStats.income} color="#10b981" />
-            <StatRow label="Expense Entries" value={txStats.expense} color="#ef4444" />
-            <StatRow label="Largest Transaction" value={formatCurrency(summary?.largestTransaction?.amount)} />
-            {summary?.largestTransaction && (
-              <StatRow label="Largest Category" value={summary.largestTransaction.category} />
-            )}
+            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>Lending &amp; Borrowing Summary</h3>
+            <StatRow label="Money Given (Period)" value={formatCurrency(report.lendingBorrowingSummary.periodLent)} color="#0284c7" />
+            <StatRow label="Received Back (Period)" value={formatCurrency(report.lendingBorrowingSummary.periodReceivedBack)} color="#10b981" />
+            <StatRow label="Borrowed (Period)" value={formatCurrency(report.lendingBorrowingSummary.periodBorrowed)} color="#d97706" />
+            <StatRow label="Repaid (Period)" value={formatCurrency(report.lendingBorrowingSummary.periodRepaid)} />
+            <StatRow label="Outstanding Receivables (All-Time)" value={formatCurrency(report.lendingBorrowingSummary.outstandingReceivable)} color="#0284c7" />
+            <StatRow label="Outstanding Payables (All-Time)" value={formatCurrency(report.lendingBorrowingSummary.outstandingPayable)} color="#d97706" />
           </div>
 
-          {/* Category Summary */}
+          {/* Category Breakdown */}
           <div className="card">
-            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 20 }}>Category Summary</h3>
-            {categories.length === 0 ? (
-              <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>No expense data</p>
+            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>
+              {reportType === 'income' ? 'Income Category Breakdown' : 'Expense Category Breakdown'}
+            </h3>
+            {(reportType === 'income' ? report.incomeCategories : report.expenseCategories).length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No category records in this period</p>
             ) : (
-              categories.map((c) => (
-                <div key={c.category}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 14 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>{c.category}</span>
-                    <span style={{ fontWeight: 700 }}>{formatCurrency(c.total)} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>({c.percentage}%)</span></span>
-                  </div>
-                  <div className="progress-bar" style={{ marginBottom: 10 }}>
-                    <div className="progress-fill" style={{ width: `${c.percentage}%`, background: '#6366f1' }} />
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          {/* Budget Usage */}
-          <div className="card">
-            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 20 }}>Budget Usage</h3>
-            {budgets.length === 0 ? (
-              <p style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 20 }}>No budgets set</p>
-            ) : (
-              budgets.map((b) => (
-                <div key={b._id}>
+              (reportType === 'income' ? report.incomeCategories : report.expenseCategories).map((c) => (
+                <div key={c.category} style={{ marginBottom: 10 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 4 }}>
-                    <span style={{ color: 'var(--text-secondary)' }}>{b.category}</span>
-                    <span style={{ color: b.percentage > 100 ? '#ef4444' : b.percentage > 80 ? '#f59e0b' : '#10b981', fontWeight: 700 }}>
-                      {b.percentage}%
-                    </span>
+                    <span>{c.category}</span>
+                    <strong>{formatCurrency(c.total)} ({c.percentage}%)</strong>
                   </div>
-                  <div className="progress-bar" style={{ marginBottom: 10 }}>
-                    <div className="progress-fill" style={{
-                      width: `${Math.min(b.percentage, 100)}%`,
-                      background: b.percentage > 100 ? '#ef4444' : b.percentage > 80 ? '#f59e0b' : '#10b981',
-                    }} />
+                  <div className="progress-bar">
+                    <div className="progress-fill" style={{ width: `${c.percentage}%`, background: reportType === 'income' ? '#10b981' : '#4f46e5' }} />
                   </div>
                 </div>
               ))
+            )}
+          </div>
+
+          {/* Outstanding People Balances */}
+          <div className="card">
+            <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>Outstanding Balances by Person</h3>
+            {report.personBalances.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No people records yet</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {report.personBalances.map((p) => (
+                  <div key={p.personId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '8px 10px', borderRadius: 10, background: 'var(--bg-secondary)' }}>
+                    <strong>{p.name}</strong>
+                    <div style={{ display: 'flex', gap: 12 }}>
+                      {p.outstandingReceivable !== 0 && (
+                        <span style={{ color: '#0284c7', fontWeight: 700 }}>
+                          Collect: {formatCurrency(p.outstandingReceivable)}
+                        </span>
+                      )}
+                      {p.outstandingPayable !== 0 && (
+                        <span style={{ color: '#d97706', fontWeight: 700 }}>
+                          Return: {formatCurrency(p.outstandingPayable)}
+                        </span>
+                      )}
+                      {p.outstandingReceivable === 0 && p.outstandingPayable === 0 && (
+                        <span style={{ color: '#10b981', fontWeight: 600 }}>Settled</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         </div>

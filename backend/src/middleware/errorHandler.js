@@ -2,9 +2,15 @@ const errorHandler = (err, req, res, next) => {
   let statusCode = err.statusCode || 500;
   let message = err.message || 'Internal Server Error';
 
+  // Zod error
+  if (err.name === 'ZodError') {
+    message = err.issues?.[0]?.message || 'Validation error';
+    statusCode = 400;
+  }
+
   // Mongoose duplicate key error
   if (err.code === 11000) {
-    const field = Object.keys(err.keyValue)[0];
+    const field = Object.keys(err.keyValue || {})[0] || 'Record';
     message = `${field.charAt(0).toUpperCase() + field.slice(1)} already exists`;
     statusCode = 400;
   }

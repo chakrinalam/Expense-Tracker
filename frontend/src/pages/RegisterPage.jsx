@@ -45,11 +45,6 @@ const RegisterPage = () => {
     }
   };
 
-  const inputStyle = (field) => ({
-    ...{ paddingLeft: 40, paddingRight: 14 },
-    borderColor: errors[field] ? '#ef4444' : undefined,
-  });
-
   return (
     <div style={{
       minHeight: '100vh', background: 'var(--bg-secondary)',

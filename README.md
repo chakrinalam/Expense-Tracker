@@ -1,260 +1,270 @@
-# ExpenseFlow 💳 — Cloud-Based Personal Expense Tracker
+# ExpenseFlow — Full-Stack Personal Finance Management System
 
-> **Subtitle:** Production-Quality Full-Stack Personal Finance & Expense Management System
-
----
-
-## 🌟 Overview
-**ExpenseFlow** is a full-stack, cloud-based personal expense tracking application designed for college demonstration and real-world deployment. Built using **React, Vite, Node.js, Express, and MongoDB Atlas**, it enables users to track income and expenses, set monthly category budgets with live warning indicators, view interactive analytical charts, and generate downloadable financial reports. It includes role-based access control (User and Admin roles) with a dedicated Admin Command Center.
+ExpenseFlow is a production-ready, mobile-first full-stack personal finance management system built with **React 19, Vite, Tailwind CSS, Recharts, Node.js, Express 5, and MongoDB Atlas (Mongoose)**. Designed for daily personal use on Android (PWA) and desktop, it strictly separates personal income/expenses from lending and borrowing so your available balance is always accurate.
 
 ---
 
-## 🚀 Key Features
+## Key Features
 
-### 👤 User Capabilities
-- **Authentication & Security:** Secure Registration, Login, Logout with JWT authentication and bcrypt password hashing.
-- **Financial Dashboard:** Live summary cards showing Total Balance, Total Income, Total Expenses, Net Savings, spending trend chart, income vs expense comparison bar chart, and recent transaction log.
-- **Transaction Management (CRUD):** Full CRUD for transactions with type (Income/Expense), category, amount, date picker, payment method (Cash, UPI, Credit Card, Debit Card, Bank Transfer), description, and optional notes.
-- **Search, Filter & Sort:** Instant multi-field search (description, category, notes), filter by transaction type, category, date range, and payment method, plus sorting by date and amount.
-- **Budget Management:** Set monthly budget thresholds per expense category. Visual progress bars calculate spent percentage and automatically display warning banners when usage exceeds 80% or 100%.
-- **Analytics Hub:** Interactive charts powered by Recharts (Pie chart category breakdown, Bar chart monthly comparison, Area chart 30-day spending trend) with customizable date range filters.
-- **Financial Reports:** Comprehensive monthly financial summaries with single-click report generation and TXT/document download.
-- **Profile Management:** Update personal profile (Name, Email) and change password with current password verification.
-- **Dark Mode Support:** Smooth theme toggling (Light/Dark) persisted in `localStorage`.
-
-### 🛡️ Admin Capabilities
-- **Admin Dashboard:** System-wide aggregated statistics (Total Users, Total Transactions, Total Income, Total Expenses, Active Users 24h, Most Popular Expense Category).
-- **Global Charts:** Interactive visual analytics for user registration growth trends and system-wide monetary flow.
-- **User Directory:** Full user table displaying registered accounts, email addresses, assigned roles, creation timestamps, and active status.
+- **Accurate Financial Dashboard:** Live Available Balance, Total Income, Total Expenses, Money Given, Money Received Back, Outstanding Receivables, Outstanding Payables, Monthly Savings, Monthly Spending, Budget Utilisation, and Recent Transactions with date filters (`Today`, `This Week`, `This Month`, `Last Month`, `Custom Range`).
+- **Strict Financial Accounting Separation:** Money lent to others is never treated as an expense, and money borrowed is never treated as income. Available balance is computed in integer minor currency units (**paise**):
+  $$\text{Available Balance} = (\text{Income} - \text{Expenses}) - (\text{Lent} - \text{Received Back}) + (\text{Borrowed} - \text{Repaid})$$
+- **People & Money Tracker:** Track friends, classmates, and family members with multiple lending/borrowing entries, partial repayments, overpayment/advance guards, pending vs settled status, date filtering, search, edit/delete balance recalculation, and an immutable **Audit Trail**.
+- **Dedicated Income & Expense Management:** Separate views plus unified transaction ledger with custom categories, payment methods (`UPI`, `Cash`, `Debit Card`, `Bank Transfer`, `Credit Card`, `Other`), merchant/source fields, search, sorting, and pagination.
+- **Monthly Budget Management:** Overall monthly budgets and category-specific budgets with **80% warning** and **100% exceeded** alerts, plus 6-month historical budget performance tracking.
+- **Recurring Transactions:** Daily, weekly, monthly, and yearly schedules with pause/resume, end dates, and idempotent scheduled execution (`recurringId` + `recurringPeriodKey` unique index) to prevent duplicate entries.
+- **Financial Analytics (Recharts):** Income vs expenses, category breakdown, income distribution, savings trends, 30-day & weekday spending patterns, lending/repayment trends, and outstanding receivables/payables.
+- **Reports & Exports:** Custom date-range financial summaries with INR-formatted **CSV** and **PDF** downloads.
+- **Mobile-First PWA & Offline Draft Sync:** Installable on Android Chrome, bottom navigation (`Home`, `Transactions`, `People`, `Budgets`, `Profile`), prominent **Quick-Add** floating button (6 quick actions), and offline draft queueing with idempotent `clientMutationId` auto-sync.
+- **Security & Data Isolation:** JWT authentication, bcryptjs password hashing, Zod request validation, Helmet headers, strict production CORS allowlist, API rate limiting, and per-user query ownership.
 
 ---
 
-## 🛠️ Technology Stack
+## Technology Stack
 
-| Layer | Technology |
+| Layer | Technologies |
 | :--- | :--- |
-| **Frontend Framework** | React 19 + Vite |
-| **Styling & Icons** | Tailwind CSS v4 + Vanilla CSS Design Tokens + Lucide React |
-| **Charts & Visualization** | Recharts |
-| **Notifications** | React Hot Toast |
-| **HTTP Client** | Axios (with Request/Response Interceptors) |
-| **Backend Runtime** | Node.js + Express.js REST API |
-| **Database** | MongoDB Atlas / MongoDB Local (via Mongoose ODM) |
-| **Security & Auth** | JWT (JSON Web Tokens), bcryptjs, Helmet, CORS |
+| **Frontend** | React 19, Vite, React Router DOM, Tailwind CSS v4, Axios, Recharts, Lucide React, React Hot Toast, jsPDF + jspdf-autotable |
+| **Backend** | Node.js, Express 5, Mongoose, Zod, JSON Web Tokens (`jsonwebtoken`), `bcryptjs`, `helmet`, `cors`, `express-rate-limit`, `morgan` |
+| **Database** | MongoDB Atlas / Local MongoDB (integer paise storage + indexed queries) |
+| **Testing** | Vitest (unit + API), Supertest, `mongodb-memory-server`, Playwright (E2E) |
+| **CI/CD & Hosting** | GitHub Actions, Vercel (Frontend), Render (Backend), MongoDB Atlas (Database) |
 
 ---
 
-## 🏗️ System Architecture
+## Application Architecture
 
-```
-User (Browser / Mobile)
+```text
+Browser / Android PWA (React 19 + Service Worker + Offline Draft Queue)
+        │  Axios + JWT Bearer + clientMutationId
+        ▼
+Express 5 REST API (Helmet, CORS, Rate Limiter, Zod Validation, JWT Auth)
+  ├── /api/auth          (Register, Login, Logout, Me)
+  ├── /api/transactions  (Income/Expense CRUD, Categories, Search/Filter)
+  ├── /api/people        (People, Lending, Borrowing, Repayments, Audit Trail)
+  ├── /api/budgets       (Overall & Category Budgets, History, Alerts)
+  ├── /api/recurring     (Recurring Rules, Pause/Resume, Idempotent Processor)
+  ├── /api/analytics     (Summary, Categories, Monthly, Trend, People)
+  ├── /api/reports       (Report Summary, CSV Export)
+  ├── /api/users         (Profile, Password, Custom Categories)
+  └── /api/admin         (Platform Stats & User Directory)
         │
         ▼
- React SPA (Vite + React Router DOM)
-        │  [AXIOS HTTP + JWT Bearer Header]
-        ▼
- Express REST API (Node.js)
-  ├── /api/auth          (Register, Login, Me)
-  ├── /api/transactions  (CRUD, Search, Filters)
-  ├── /api/budgets       (Category Budgets, Spending Calc)
-  ├── /api/analytics     (Summary, Categories, Trends)
-  ├── /api/users         (Profile, Password)
-  └── /api/admin         (System Stats, User Directory)
-        │
-        ▼
- MongoDB Atlas (Cloud-Hosted Mongo Database)
+MongoDB Atlas (User-Isolated Collections + Compound Indexes)
 ```
 
 ---
 
-## 📂 Project Structure
+## Screenshots
 
-```
-expenseflow/
-├── backend/
-│   ├── src/
-│   │   ├── config/          # Database connection setup
-│   │   ├── controllers/     # Route logic (auth, tx, budget, analytics, admin)
-│   │   ├── middleware/      # JWT auth, admin guard, error handling
-│   │   ├── models/          # Mongoose Schemas (User, Transaction, Budget)
-│   │   ├── routes/          # Express Router declarations
-│   │   ├── utils/           # Database seed script
-│   │   └── server.js        # Express app entry point
-│   ├── .env.example
-│   ├── package.json
-│   └── render.yaml          # Render deployment config
-│
-├── frontend/
-│   ├── public/
-│   │   └── favicon.svg      # ExpenseFlow logo favicon
-│   ├── src/
-│   │   ├── components/      # Reusable UI (Sidebar, Topbar, AppLayout, TransactionModal, ProtectedRoute)
-│   │   ├── context/         # AuthContext, ThemeContext
-│   │   ├── pages/           # Landing, Login, Register, Dashboard, Transactions, Budgets, Analytics, Reports, Profile, Admin
-│   │   ├── services/        # Axios client & API service wrapper
-│   │   ├── utils/           # Currency/Date formatters & category helpers
-│   │   ├── App.jsx          # Route definitions & Toaster
-│   │   ├── index.css        # Full design system & Tailwind CSS imports
-│   │   └── main.jsx         # React root mounting
-│   ├── .env.example
-│   ├── package.json
-│   ├── vercel.json          # Vercel SPA routing config
-│   └── vite.config.js
-│
-├── README.md
-└── .gitignore
-```
+> Add screenshots to `docs/screenshots/` when presenting or deploying.
+
+- **Dashboard (Desktop & Mobile):** `docs/screenshots/dashboard.png`
+- **People & Money Tracker:** `docs/screenshots/people-tracker.png`
+- **Budgets & Alerts:** `docs/screenshots/budgets.png`
+- **Analytics Hub:** `docs/screenshots/analytics.png`
 
 ---
 
-## 🔑 Demo Credentials
-
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| **Normal User (Demo)** | `demo@expenseflow.com` | `Demo@12345` |
-| **System Administrator** | `admin@expenseflow.com` | `Admin@12345` |
-
-*Note: The login page includes a quick "Click to fill Demo credentials" button for effortless testing.*
-
----
-
-## ⚡ Running Locally
+## Local Installation & Setup
 
 ### Prerequisites
-- **Node.js:** v18+ 
-- **MongoDB:** MongoDB Atlas connection string OR local MongoDB server (`mongodb://127.0.0.1:27017/expenseflow`).
+- **Node.js** v20+ (tested on v22)
+- **MongoDB** (MongoDB Atlas connection string or local MongoDB server)
 
-### 1. Clone & Setup Backend
+### 1. Clone & Install Dependencies
 ```bash
+git clone https://github.com/chakrinalam/Expense-Tracker.git
+cd Expense-Tracker
+
 cd backend
 npm install
-```
 
-Create `.env` inside `backend/`:
-```env
-PORT=5000
-MONGODB_URI=mongodb://127.0.0.1:27017/expenseflow
-JWT_SECRET=your_jwt_secret_key_here
-JWT_EXPIRE=30d
-CLIENT_URL=http://localhost:5173
-NODE_ENV=development
-```
-
-Seed initial demo data & admin account:
-```bash
-npm run seed
-```
-
-Start the backend server:
-```bash
-npm run dev   # or npm start
-```
-
-### 2. Setup Frontend
-Open a new terminal:
-```bash
-cd frontend
+cd ../frontend
 npm install
 ```
 
-Create `.env` inside `frontend/`:
+### 2. Environment Variables
+Copy the example files (never commit `.env` files to GitHub):
+
+**`backend/.env`** (see `backend/.env.example`):
+```env
+NODE_ENV=development
+PORT=5000
+MONGODB_URI=mongodb://127.0.0.1:27017/expenseflow
+JWT_SECRET=replace_with_a_long_random_64_char_secret
+JWT_EXPIRE=7d
+CLIENT_URL=http://localhost:5173
+```
+
+**`frontend/.env`** (see `frontend/.env.example`):
 ```env
 VITE_API_URL=http://localhost:5000/api
 ```
 
-Start the frontend dev server:
+### 3. Run Locally
 ```bash
+# Terminal 1 — Backend API
+cd backend
+npm run dev
+
+# Terminal 2 — Frontend Vite Dev Server
+cd frontend
 npm run dev
 ```
+Open `http://localhost:5173`. Register a new user account via `/register`.
 
-Visit **`http://localhost:5173`** in your web browser.
-
----
-
-## 📡 API Documentation
-
-### Auth Routes (`/api/auth`)
-- `POST /api/auth/register` — Register a new account
-- `POST /api/auth/login` — Sign in and receive JWT token
-- `GET /api/auth/me` — Retrieve current authenticated user profile
-
-### Transaction Routes (`/api/transactions`)
-- `GET /api/transactions` — Get transactions (supports `search`, `type`, `category`, `startDate`, `endDate`, `paymentMethod`, `sortBy`, `page`, `limit`)
-- `POST /api/transactions` — Create new transaction
-- `GET /api/transactions/:id` — Get single transaction
-- `PUT /api/transactions/:id` — Update transaction
-- `DELETE /api/transactions/:id` — Delete transaction
-
-### Budget Routes (`/api/budgets`)
-- `GET /api/budgets?month=M&year=YYYY` — Get category budgets with live spent calculations
-- `POST /api/budgets` — Create or upsert monthly category budget
-- `PUT /api/budgets/:id` — Update budget amount
-- `DELETE /api/budgets/:id` — Delete budget
-
-### Analytics Routes (`/api/analytics`)
-- `GET /api/analytics/summary?period=this_month` — Get high-level balance, income, expense, savings stats
-- `GET /api/analytics/categories?period=this_month` — Get expense totals grouped by category
-- `GET /api/analytics/monthly` — Get 12-month income vs expense breakdown
-- `GET /api/analytics/trend` — Get 30-day daily spending trend
-
-### User Profile Routes (`/api/users`)
-- `GET /api/users/profile` — Fetch user details
-- `PUT /api/users/profile` — Update name or email
-- `PUT /api/users/password` — Change password
-
-### Admin Routes (`/api/admin`) *(Admin Guard Required)*
-- `GET /api/admin/stats` — Aggregate platform statistics
-- `GET /api/admin/users` — List all registered user accounts
-- `GET /api/admin/analytics` — Global monthly system analytics
+*(Optional dev seeding: set `SEED_USER_EMAIL` and `SEED_USER_PASSWORD` in `backend/.env` and run `npm run seed` in `backend/`.)*
 
 ---
 
-## ☁️ Deployment Guide
+## Database Models & Backup Guidance
 
-### Database: MongoDB Atlas
-1. Create a free cluster on [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
-2. Add a Database User under **Database Access**.
-3. Allow network access (`0.0.0.0/0`) under **Network Access**.
-4. Obtain the connection string `mongodb+srv://<user>:<password>@cluster0.mongodb.net/expenseflow?retryWrites=true&w=majority`.
+- **`User`:** `name`, `email`, `password` (bcrypt hash), `role` (`user`/`admin`), `isActive`, `currency` (`INR`), `customExpenseCategories`, `customIncomeCategories`.
+- **`Transaction`:** `userId`, `type` (`income`/`expense`), `amountPaise` (integer), `amount`, `category`, `description`, `date`, `paymentMethod`, `merchant`, `source`, `notes`, `recurringId`, `recurringPeriodKey`, `clientMutationId`.
+- **`Budget`:** `userId`, `category`, `isOverall`, `amountPaise`, `amount`, `month`, `year` (unique index per user/category/month/year).
+- **`Person`:** `userId`, `name`, `phone`, `email`, `notes`.
+- **`LendingRecord` & `BorrowingRecord`:** `userId`, `personId`, `amountPaise`, `amount`, `date`, `paymentMethod`, `purpose`, `notes`, `clientMutationId`.
+- **`Repayment`:** `userId`, `personId`, `direction` (`receivable`/`payable`), `amountPaise`, `amount`, `date`, `paymentMethod`, `notes`, `allowAdvance`, `clientMutationId`.
+- **`RecurringTransaction`:** `userId`, `type`, `amountPaise`, `amount`, `category`, `description`, `frequency` (`daily`/`weekly`/`monthly`/`yearly`), `startDate`, `endDate`, `nextRunDate`, `lastGeneratedAt`, `isActive`.
+- **`AuditLog`:** Immutable change history (`entityType`, `entityId`, `personId`, `action`, `summary`, `before`, `after`).
 
-### Backend: Render
-1. Connect GitHub repository to [Render](https://render.com).
-2. Create a new **Web Service** selecting the `backend` directory.
-3. Build Command: `npm install`
-4. Start Command: `node src/server.js`
-5. Environment Variables:
-   - `MONGODB_URI`: *Your MongoDB Atlas URI*
-   - `JWT_SECRET`: *Random secure string*
-   - `CLIENT_URL`: *Your deployed Vercel frontend URL*
-
-### Frontend: Vercel
-1. Connect GitHub repository to [Vercel](https://vercel.com).
-2. Set Root Directory to `frontend`.
-3. Framework Preset: **Vite**.
-4. Environment Variables:
-   - `VITE_API_URL`: *Your deployed Render backend URL (e.g. `https://expenseflow-api.onrender.com/api`)*
+### Backup Guidance
+- On **MongoDB Atlas** (M0 free tier), use `mongodump --uri="$MONGODB_URI" --out=./backups/$(date +%F)` on a scheduled cron or export periodic CSV/PDF reports from the **Reports** page.
+- On paid Atlas clusters (M10+), enable Cloud Backups with point-in-time recovery.
 
 ---
 
-## 🖼️ Screenshots
+## API Documentation
 
-> *(Screenshots can be placed in `assets/screenshots/` and linked below for college presentations)*
+### Health & Auth
+- `GET /api/health` — Server & MongoDB connectivity check
+- `POST /api/auth/register` — Register account (`name`, `email`, `password`)
+- `POST /api/auth/login` — Login & receive JWT
+- `POST /api/auth/logout` — Logout acknowledgement
+- `GET /api/auth/me` — Current authenticated user profile
 
-- **Landing Page:** `[Insert Screenshot Here]`
-- **User Dashboard:** `[Insert Screenshot Here]`
-- **Budget Management:** `[Insert Screenshot Here]`
-- **Analytics Hub:** `[Insert Screenshot Here]`
-- **Admin Command Center:** `[Insert Screenshot Here]`
+### Transactions (`/api/transactions`)
+- `GET /api/transactions` — List transactions (`type`, `category`, `paymentMethod`, `search`, `startDate`, `endDate`, `sortBy`, `sortOrder`, `page`, `limit`)
+- `GET /api/transactions/categories` — Default + user custom categories
+- `POST /api/transactions` — Create income or expense (supports `clientMutationId` deduplication)
+- `GET /api/transactions/:id` | `PUT /api/transactions/:id` | `DELETE /api/transactions/:id`
+
+### People & Money Tracker (`/api/people`)
+- `GET /api/people` — List people with computed receivables/payables (`search`, `status`, `startDate`, `endDate`)
+- `POST /api/people` — Create person
+- `GET /api/people/:id` | `PUT /api/people/:id` | `DELETE /api/people/:id?force=true`
+- `POST /api/people/lending` | `PUT /api/people/lending/:id` | `DELETE /api/people/lending/:id`
+- `POST /api/people/borrowing` | `PUT /api/people/borrowing/:id` | `DELETE /api/people/borrowing/:id`
+- `POST /api/people/repayments` | `PUT /api/people/repayments/:id` | `DELETE /api/people/repayments/:id`
+- `GET /api/people/audit` — Audit trail logs
+
+### Budgets (`/api/budgets`)
+- `GET /api/budgets?month=M&year=YYYY` — Overall & category budgets with spent/remaining/alerts
+- `GET /api/budgets/history?months=6` — Historical monthly budget performance
+- `POST /api/budgets` | `PUT /api/budgets/:id` | `DELETE /api/budgets/:id`
+
+### Recurring (`/api/recurring`)
+- `GET /api/recurring` | `POST /api/recurring` | `PUT /api/recurring/:id` | `DELETE /api/recurring/:id`
+- `PATCH /api/recurring/:id/toggle` — Pause or resume schedule
+- `POST /api/recurring/process` — Process due rules idempotently
+
+### Analytics, Reports, Users & Admin
+- `GET /api/analytics/summary`, `/categories`, `/monthly`, `/trend`, `/people`
+- `GET /api/reports/summary`, `GET /api/reports/export/csv`
+- `GET /api/users/profile`, `PUT /api/users/profile`, `PUT /api/users/password`
+- `GET /api/admin/stats`, `/users`, `/analytics` *(Admin only)*
 
 ---
 
-## 🔮 Future Enhancements
-- [ ] Export transactions to CSV / PDF format
-- [ ] Recurring expense scheduler (subscriptions, monthly bills)
-- [ ] Multi-currency selection with live exchange rates
-- [ ] PWA (Progressive Web App) offline support
+## Testing Instructions
+
+### Backend Unit & Supertest API Tests
+```bash
+cd backend
+npm test
+```
+Covers paise math, available balance accounting, budget alerts, Rahul partial repayment ledger, Zod schemas, auth/transaction/people/budget/recurring Supertest APIs, and cross-user isolation against `mongodb-memory-server`.
+
+### Frontend Unit Tests
+```bash
+cd frontend
+npm test
+```
+
+### End-to-End Tests (Playwright)
+First-time browser setup:
+```bash
+cd frontend
+npx playwright install chromium
+```
+Run E2E suite (automatically starts isolated test backend + Vite frontend):
+```bash
+cd frontend
+npm run test:e2e
+```
 
 ---
 
-## 📜 License
-This project is open-source and available for educational and academic demonstration purposes.
+## CI/CD with GitHub Actions
+
+Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+
+Runs automatically on `push` and `pull_request` to `main`/`master`:
+1. Installs backend & frontend dependencies (`npm ci`)
+2. Runs frontend linting (`oxlint`)
+3. Runs backend unit & Supertest API tests (with MongoDB 7 service container)
+4. Runs frontend unit tests (`vitest`)
+5. Builds frontend for production (`vite build`)
+6. Runs Playwright E2E tests and uploads the Playwright HTML report artifact
+
+### GitHub Repository Secrets / Variables
+- **Optional Secret:** `JWT_SECRET` (workflow uses an ephemeral test secret if unset)
+- **Optional Variable:** `VITE_API_URL` (defaults to `http://localhost:5000/api` for CI builds)
+
+---
+
+## Deployment Guide
+
+### 1. Database: MongoDB Atlas
+1. Create a free M0 cluster on [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
+2. Create a database user and configure Network Access (restrict IPs where possible, or allow Render outbound IPs / `0.0.0.0/0`).
+3. Copy your `MONGODB_URI` connection string.
+
+### 2. Backend: Render
+1. Create a Web Service on [Render](https://render.com) with Root Directory `backend` (or use `backend/render.yaml`).
+2. Build Command: `npm install` | Start Command: `npm start`
+3. Health Check Path: `/api/health`
+4. Set Environment Variables:
+   - `NODE_ENV=production`
+   - `MONGODB_URI=<your_atlas_uri>`
+   - `JWT_SECRET=<strong_random_secret>`
+   - `JWT_EXPIRE=7d`
+   - `CLIENT_URL=<your_vercel_frontend_url>` (comma-separated if multiple)
+
+### 3. Frontend: Vercel
+1. Import repository in [Vercel](https://vercel.com) with Root Directory `frontend`.
+2. Framework Preset: **Vite** (`frontend/vercel.json` handles SPA routing & `/sw.js` cache headers).
+3. Set Environment Variable: `VITE_API_URL=https://<your-render-service>.onrender.com/api`.
+
+### Hosting Limitations (Free Tier)
+- **Render Free Plan:** Spins down after ~15 minutes of inactivity, causing a 30–60 second cold start on the first API request, and background `setInterval` timers pause while asleep. You can pair Render with an external cron ping to `/api/health` or trigger `npm run process-recurring` via a scheduled job.
+- **MongoDB Atlas M0:** 512 MB storage limit and shared CPU/RAM.
+- **Vercel Hobby:** Bandwidth and serverless execution limits apply for non-commercial personal use.
+
+---
+
+## Installing & Using on Android (PWA)
+
+1. Open your deployed Vercel URL (or local LAN HTTPS URL) in **Google Chrome** on Android.
+2. Tap the **⋮** browser menu and select **Add to Home screen** / **Install app**.
+3. Launch **ExpenseFlow** from your home screen in standalone app mode.
+4. Use the bottom navigation bar (`Home`, `Transactions`, `People`, `Budgets`, `Profile`) and the floating **Quick Add (`+`)** button to record expenses, income, or money lent/repaid in seconds — even offline!
+
+---
+
+## Future Improvements
+- Receipt image upload/OCR attachment support
+- Automated daily email/push reminders for upcoming recurring bills and overdue receivables
+- Multi-account/wallet tracking (Cash, Bank, UPI wallets)
+- Automated external cron trigger for recurring rules when hosted on sleeping free-tier servers

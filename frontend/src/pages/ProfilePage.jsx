@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Mail, Lock, Shield, Calendar, KeyRound, CheckCircle2 } from 'lucide-react';
+import { User, Mail, Lock, Shield, Calendar, KeyRound } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { userService } from '../services/services';
 import { formatDate } from '../utils/helpers';

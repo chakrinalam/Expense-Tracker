@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import {
   Users, ArrowLeftRight, TrendingUp, TrendingDown,
-  Activity, Shield, ShieldCheck, Tag, Calendar, UserCheck
+  Shield, Tag, UserCheck
 } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  Legend, ResponsiveContainer, LineChart, Line, AreaChart, Area
+  Legend, ResponsiveContainer, AreaChart, Area
 } from 'recharts';
 import { adminService } from '../services/services';
 import { formatCurrency, formatDate } from '../utils/helpers';
@@ -28,7 +28,7 @@ const AdminDashboardPage = () => {
       setStats(statsRes.data.data);
       setUsers(usersRes.data.data);
       setAnalytics(analyticsRes.data.data);
-    } catch (err) {
+    } catch {
       toast.error('Failed to load admin dashboard data');
     } finally {
       setLoading(false);
@@ -103,7 +103,7 @@ const AdminDashboardPage = () => {
       </div>
 
       {/* Secondary Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 24 }}>
+      <div className="responsive-2col" style={{ marginBottom: 24 }}>
         <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(16,185,129,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <UserCheck size={22} color="#10b981" />
@@ -125,7 +125,7 @@ const AdminDashboardPage = () => {
       </div>
 
       {/* Charts */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 28 }}>
+      <div className="responsive-2col" style={{ marginBottom: 28 }}>
         {/* System Income vs Expense */}
         <div className="chart-container">
           <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 20 }}>System Volume (Income vs Expense)</h3>

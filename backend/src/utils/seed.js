@@ -1,146 +1,124 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Transaction = require('../models/Transaction');
 const Budget = require('../models/Budget');
-
+const Person = require('../models/Person');
+const LendingRecord = require('../models/LendingRecord');
+const Repayment = require('../models/Repayment');
 const connectDB = require('../config/db');
+const { toPaise } = require('./money');
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-const randomBetween = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
-
+/**
+ * Development-only seed script.
+ * Requires SEED_USER_EMAIL & SEED_USER_PASSWORD (and optionally SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD)
+ * so no hardcoded credentials are stored in source control.
+ */
 const seed = async () => {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('❌ Refusing to run seed script in production.');
+    process.exit(1);
+  }
+
+  const userEmail = process.env.SEED_USER_EMAIL;
+  const userPassword = process.env.SEED_USER_PASSWORD;
+
+  if (!userEmail || !userPassword) {
+    console.error('❌ Set SEED_USER_EMAIL and SEED_USER_PASSWORD in backend/.env before seeding.');
+    process.exit(1);
+  }
+
   await connectDB();
+  console.log('🌱 Starting development seed...');
 
-  console.log('🌱 Starting seed...');
-
-  // Clean up old demo data
-  const demoUser = await User.findOne({ email: 'demo@expenseflow.com' });
-  if (demoUser) {
-    await Transaction.deleteMany({ userId: demoUser._id });
-    await Budget.deleteMany({ userId: demoUser._id });
-    await User.deleteOne({ _id: demoUser._id });
+  let user = await User.findOne({ email: userEmail.toLowerCase() });
+  if (user) {
+    await Promise.all([
+      Transaction.deleteMany({ userId: user._id }),
+      Budget.deleteMany({ userId: user._id }),
+      LendingRecord.deleteMany({ userId: user._id }),
+      Repayment.deleteMany({ userId: user._id }),
+      Person.deleteMany({ userId: user._id }),
+      User.deleteOne({ _id: user._id }),
+    ]);
   }
 
-  // Admin
-  let admin = await User.findOne({ email: 'admin@expenseflow.com' });
-  if (!admin) {
-    admin = await User.create({
-      name: 'Admin',
-      email: 'admin@expenseflow.com',
-      password: 'Admin@12345',
-      role: 'admin',
-    });
-    console.log('✅ Admin created: admin@expenseflow.com / Admin@12345');
-  }
-
-  // Demo user
-  const demo = await User.create({
-    name: 'Demo User',
-    email: 'demo@expenseflow.com',
-    password: 'Demo@12345',
+  user = await User.create({
+    name: process.env.SEED_USER_NAME || 'ExpenseFlow User',
+    email: userEmail.toLowerCase(),
+    password: userPassword,
     role: 'user',
   });
-  console.log('✅ Demo user created: demo@expenseflow.com / Demo@12345');
 
-  // Generate 6 months of transactions
-  const now = new Date();
-  const transactions = [];
-
-  const expenseCategories = ['Food', 'Transportation', 'Shopping', 'Entertainment', 'Bills', 'Health', 'Travel', 'Groceries', 'Rent'];
-  const incomeCategories = ['Salary', 'Freelance', 'Business'];
-
-  for (let m = 5; m >= 0; m--) {
-    const year = now.getMonth() - m < 0 ? now.getFullYear() - 1 : now.getFullYear();
-    const month = ((now.getMonth() - m + 12) % 12);
-
-    // Monthly salary
-    transactions.push({
-      userId: demo._id,
-      type: 'income',
-      amount: 50000,
-      category: 'Salary',
-      description: 'Monthly Salary',
-      date: new Date(year, month, 1),
-      paymentMethod: 'Bank Transfer',
-    });
-
-    // Freelance income (some months)
-    if (m % 2 === 0) {
-      transactions.push({
-        userId: demo._id,
-        type: 'income',
-        amount: randomBetween(5000, 15000),
-        category: 'Freelance',
-        description: 'Freelance Project',
-        date: new Date(year, month, 15),
-        paymentMethod: 'Bank Transfer',
+  if (process.env.SEED_ADMIN_EMAIL && process.env.SEED_ADMIN_PASSWORD) {
+    const existingAdmin = await User.findOne({ email: process.env.SEED_ADMIN_EMAIL.toLowerCase() });
+    if (!existingAdmin) {
+      await User.create({
+        name: 'Admin',
+        email: process.env.SEED_ADMIN_EMAIL.toLowerCase(),
+        password: process.env.SEED_ADMIN_PASSWORD,
+        role: 'admin',
       });
     }
-
-    // Monthly expenses
-    const expenseTemplates = [
-      { category: 'Rent', description: 'Monthly Rent', amount: 15000, day: 1 },
-      { category: 'Groceries', description: 'Weekly Groceries', amount: randomBetween(1500, 2500), day: 5 },
-      { category: 'Groceries', description: 'Weekly Groceries', amount: randomBetween(1200, 2000), day: 12 },
-      { category: 'Groceries', description: 'Weekly Groceries', amount: randomBetween(1000, 1800), day: 19 },
-      { category: 'Bills', description: 'Electricity Bill', amount: randomBetween(800, 1500), day: 10 },
-      { category: 'Bills', description: 'Internet Bill', amount: 999, day: 10 },
-      { category: 'Food', description: 'Restaurant Dinner', amount: randomBetween(500, 1200), day: 8 },
-      { category: 'Food', description: 'Lunch Out', amount: randomBetween(200, 400), day: 14 },
-      { category: 'Food', description: 'Cafe Coffee', amount: randomBetween(150, 300), day: 20 },
-      { category: 'Transportation', description: 'Uber Ride', amount: randomBetween(200, 500), day: 7 },
-      { category: 'Transportation', description: 'Metro Pass', amount: 500, day: 1 },
-      { category: 'Shopping', description: 'Online Shopping', amount: randomBetween(500, 3000), day: 18 },
-      { category: 'Entertainment', description: 'Movie Tickets', amount: randomBetween(300, 600), day: 22 },
-      { category: 'Health', description: 'Gym Membership', amount: 1200, day: 3 },
-    ];
-
-    expenseTemplates.forEach((t) => {
-      transactions.push({
-        userId: demo._id,
-        type: 'expense',
-        amount: t.amount,
-        category: t.category,
-        description: t.description,
-        date: new Date(year, month, t.day),
-        paymentMethod: ['Cash', 'UPI', 'Credit Card', 'Debit Card'][randomBetween(0, 3)],
-      });
-    });
   }
 
-  await Transaction.insertMany(transactions);
-  console.log(`✅ ${transactions.length} transactions created`);
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
 
-  // Create budgets for current month
-  const budgets = [
-    { category: 'Food', amount: 5000 },
-    { category: 'Transportation', amount: 3000 },
-    { category: 'Shopping', amount: 5000 },
-    { category: 'Entertainment', amount: 2000 },
-    { category: 'Groceries', amount: 8000 },
-    { category: 'Bills', amount: 4000 },
-    { category: 'Health', amount: 3000 },
-    { category: 'Rent', amount: 16000 },
+  const txSeeds = [
+    { type: 'income', amount: 45000, category: 'Salary', description: 'Monthly Salary', source: 'Employer', day: 1, paymentMethod: 'Bank Transfer' },
+    { type: 'income', amount: 8000, category: 'Freelancing', description: 'UI Consulting', source: 'Client', day: 10, paymentMethod: 'UPI' },
+    { type: 'expense', amount: 12000, category: 'Accommodation', description: 'Monthly Rent', merchant: 'Landlord', day: 2, paymentMethod: 'Bank Transfer' },
+    { type: 'expense', amount: 2400, category: 'Groceries', description: 'Weekly Groceries', merchant: 'BigBasket', day: 4, paymentMethod: 'UPI' },
+    { type: 'expense', amount: 850, category: 'Food', description: 'Lunch with friends', merchant: 'Cafe', day: 6, paymentMethod: 'UPI' },
+    { type: 'expense', amount: 650, category: 'Transportation', description: 'Metro & Auto', merchant: 'Metro', day: 8, paymentMethod: 'UPI' },
+    { type: 'expense', amount: 499, category: 'Subscriptions', description: 'Cloud & Music', merchant: 'Spotify', day: 9, paymentMethod: 'Debit Card' },
   ];
 
-  const budgetDocs = budgets.map((b) => ({
-    userId: demo._id,
-    category: b.category,
-    amount: b.amount,
-    month: now.getMonth() + 1,
-    year: now.getFullYear(),
-  }));
+  await Transaction.insertMany(
+    txSeeds.map((t) => ({
+      userId: user._id,
+      type: t.type,
+      amountPaise: toPaise(t.amount),
+      amount: t.amount,
+      category: t.category,
+      description: t.description,
+      merchant: t.merchant || '',
+      source: t.source || '',
+      date: new Date(y, m, Math.min(t.day, now.getDate())),
+      paymentMethod: t.paymentMethod,
+    }))
+  );
 
-  await Budget.insertMany(budgetDocs);
-  console.log(`✅ ${budgetDocs.length} budgets created`);
+  await Budget.insertMany([
+    { userId: user._id, category: 'Overall', isOverall: true, amountPaise: toPaise(25000), amount: 25000, month: m + 1, year: y },
+    { userId: user._id, category: 'Food', isOverall: false, amountPaise: toPaise(4000), amount: 4000, month: m + 1, year: y },
+    { userId: user._id, category: 'Groceries', isOverall: false, amountPaise: toPaise(5000), amount: 5000, month: m + 1, year: y },
+  ]);
 
-  console.log('\n🎉 Seed complete!');
-  console.log('📧 Demo: demo@expenseflow.com | Demo@12345');
-  console.log('🔑 Admin: admin@expenseflow.com | Admin@12345');
+  const rahul = await Person.create({ userId: user._id, name: 'Rahul', phone: '9876543210', notes: 'College friend' });
+  await LendingRecord.create({
+    userId: user._id,
+    personId: rahul._id,
+    amountPaise: toPaise(2000),
+    amount: 2000,
+    date: new Date(y, m, Math.max(1, now.getDate() - 3)),
+    paymentMethod: 'UPI',
+    purpose: 'Trip split',
+  });
+  await Repayment.create({
+    userId: user._id,
+    personId: rahul._id,
+    direction: 'receivable',
+    amountPaise: toPaise(700),
+    amount: 700,
+    date: now,
+    paymentMethod: 'UPI',
+    notes: 'Partial UPI return',
+  });
 
+  console.log('✅ Development seed complete.');
   await mongoose.disconnect();
   process.exit(0);
 };

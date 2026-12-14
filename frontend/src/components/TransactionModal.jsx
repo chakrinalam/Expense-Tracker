@@ -2,47 +2,67 @@ import { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { transactionService } from '../services/services';
+import { useOffline } from '../context/OfflineContext';
+import { createMutationId } from '../utils/offlineQueue';
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+  PAYMENT_METHODS,
+  todayISO,
+  formatCurrency,
+} from '../utils/helpers';
 
-const EXPENSE_CATS = ['Food', 'Transportation', 'Shopping', 'Entertainment', 'Bills', 'Education', 'Health', 'Travel', 'Groceries', 'Rent', 'Other'];
-const INCOME_CATS = ['Salary', 'Freelance', 'Business', 'Investment', 'Gift', 'Other'];
-const PAYMENT_METHODS = ['Cash', 'Credit Card', 'Debit Card', 'UPI', 'Bank Transfer', 'Other'];
+const TransactionModal = ({
+  onClose,
+  onSaved,
+  editTransaction = null,
+  defaultType = 'expense',
+  lockType = false,
+}) => {
+  const isEdit = Boolean(editTransaction);
+  const { isOnline, queueDraft, isOfflineError } = useOffline();
+  const [expenseCats, setExpenseCats] = useState(EXPENSE_CATEGORIES);
+  const [incomeCats, setIncomeCats] = useState(INCOME_CATEGORIES);
 
-const today = () => new Date().toISOString().split('T')[0];
-
-const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
-  const isEdit = !!editTransaction;
   const [form, setForm] = useState({
-    type: 'expense',
-    amount: '',
-    category: '',
-    description: '',
-    date: today(),
-    paymentMethod: 'Cash',
-    notes: '',
+    type: editTransaction?.type || defaultType,
+    amount: editTransaction ? String(editTransaction.amount) : '',
+    category: editTransaction?.category || '',
+    customCategory: '',
+    description: editTransaction?.description || '',
+    date: editTransaction
+      ? new Date(editTransaction.date).toISOString().split('T')[0]
+      : todayISO(),
+    paymentMethod: editTransaction?.paymentMethod || 'UPI',
+    merchant: editTransaction?.merchant || '',
+    source: editTransaction?.source || '',
+    notes: editTransaction?.notes || '',
   });
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
 
   useEffect(() => {
-    if (editTransaction) {
-      setForm({
-        type: editTransaction.type,
-        amount: String(editTransaction.amount),
-        category: editTransaction.category,
-        description: editTransaction.description,
-        date: new Date(editTransaction.date).toISOString().split('T')[0],
-        paymentMethod: editTransaction.paymentMethod || 'Cash',
-        notes: editTransaction.notes || '',
-      });
+    if (isOnline) {
+      transactionService
+        .getCategories()
+        .then(({ data }) => {
+          if (data.data?.expense?.length) setExpenseCats(data.data.expense);
+          if (data.data?.income?.length) setIncomeCats(data.data.income);
+        })
+        .catch(() => {});
     }
-  }, [editTransaction]);
+  }, [isOnline]);
 
-  const categories = form.type === 'income' ? INCOME_CATS : EXPENSE_CATS;
+  const categories = form.type === 'income' ? incomeCats : expenseCats;
 
   const validate = () => {
     const errs = {};
-    if (!form.amount || isNaN(form.amount) || parseFloat(form.amount) <= 0) errs.amount = 'Valid amount is required';
-    if (!form.category) errs.category = 'Category is required';
+    if (!form.amount || Number.isNaN(Number(form.amount)) || Number(form.amount) <= 0) {
+      errs.amount = 'Valid positive amount is required';
+    }
+    const resolvedCat =
+      form.category === '__custom__' ? form.customCategory.trim() : form.category;
+    if (!resolvedCat) errs.category = 'Category is required';
     if (!form.description.trim()) errs.description = 'Description is required';
     if (!form.date) errs.date = 'Date is required';
     return errs;
@@ -51,19 +71,58 @@ const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const errs = validate();
-    if (Object.keys(errs).length) { setErrors(errs); return; }
+    if (Object.keys(errs).length) {
+      setErrors(errs);
+      return;
+    }
     setErrors({});
     setLoading(true);
 
+    const resolvedCat =
+      form.category === '__custom__' ? form.customCategory.trim() : form.category;
+
+    const payload = {
+      type: form.type,
+      amount: Number(form.amount),
+      category: resolvedCat,
+      description: form.description.trim(),
+      date: form.date,
+      paymentMethod: form.paymentMethod,
+      merchant: form.type === 'expense' ? form.merchant.trim() : '',
+      source: form.type === 'income' ? form.source.trim() : '',
+      notes: form.notes.trim(),
+      ...(!isEdit && { clientMutationId: createMutationId() }),
+    };
+
     try {
       if (isEdit) {
-        await transactionService.update(editTransaction._id, form);
+        await transactionService.update(editTransaction._id, payload);
         toast.success('Transaction updated!');
+      } else if (!isOnline) {
+        queueDraft({
+          kind: 'transaction',
+          payload,
+          label: `${payload.type === 'income' ? '+' : '-'}${formatCurrency(payload.amount)} · ${payload.description}`,
+        });
+        toast.success('Saved offline! Will sync when online.');
       } else {
-        await transactionService.create(form);
-        toast.success('Transaction added!');
+        try {
+          await transactionService.create(payload);
+          toast.success(form.type === 'income' ? 'Income added!' : 'Expense added!');
+        } catch (err) {
+          if (isOfflineError(err)) {
+            queueDraft({
+              kind: 'transaction',
+              payload,
+              label: `${payload.type === 'income' ? '+' : '-'}${formatCurrency(payload.amount)} · ${payload.description}`,
+            });
+            toast.success('Connection lost. Saved as offline draft.');
+          } else {
+            throw err;
+          }
+        }
       }
-      onSaved();
+      onSaved?.();
       onClose();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Operation failed');
@@ -79,38 +138,50 @@ const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
       <div className="modal">
         <div className="modal-header">
           <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
-            {isEdit ? 'Edit Transaction' : 'Add Transaction'}
+            {isEdit
+              ? `Edit ${form.type === 'income' ? 'Income' : 'Expense'}`
+              : lockType
+                ? `Add ${form.type === 'income' ? 'Income' : 'Expense'}`
+                : 'Add Transaction'}
           </h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', padding: 4 }}>
+          <button
+            onClick={onClose}
+            aria-label="Close modal"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', padding: 4 }}
+          >
             <X size={20} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit}>
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {/* Type Toggle */}
-            <div className="form-group">
-              <label className="form-label">Transaction Type</label>
-              <div className="type-toggle">
-                {['expense', 'income'].map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    className={`type-btn ${form.type === t ? `active-${t}` : ''}`}
-                    onClick={() => { set('type', t); set('category', ''); }}
-                  >
-                    {t === 'income' ? '↑ Income' : '↓ Expense'}
-                  </button>
-                ))}
+          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {!lockType && (
+              <div className="form-group">
+                <label className="form-label">Transaction Type</label>
+                <div className="type-toggle">
+                  {['expense', 'income'].map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`type-btn ${form.type === t ? `active-${t}` : ''}`}
+                      onClick={() => {
+                        set('type', t);
+                        set('category', '');
+                      }}
+                    >
+                      {t === 'income' ? '↑ Income' : '↓ Expense'}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Amount */}
             <div className="form-group">
               <label className="form-label" htmlFor="tx-amount">Amount (₹)</label>
               <input
                 id="tx-amount"
                 type="number"
+                inputMode="decimal"
                 className="form-input"
                 placeholder="0.00"
                 min="0.01"
@@ -122,7 +193,6 @@ const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
               {errors.amount && <span style={{ color: '#ef4444', fontSize: 12 }}>{errors.amount}</span>}
             </div>
 
-            {/* Category */}
             <div className="form-group">
               <label className="form-label" htmlFor="tx-category">Category</label>
               <select
@@ -133,19 +203,38 @@ const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
                 style={{ borderColor: errors.category ? '#ef4444' : undefined }}
               >
                 <option value="">Select a category</option>
-                {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+                {categories.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+                {form.category && !categories.includes(form.category) && form.category !== '__custom__' && (
+                  <option value={form.category}>{form.category}</option>
+                )}
+                <option value="__custom__">+ Custom Category</option>
               </select>
               {errors.category && <span style={{ color: '#ef4444', fontSize: 12 }}>{errors.category}</span>}
             </div>
 
-            {/* Description */}
+            {form.category === '__custom__' && (
+              <div className="form-group">
+                <label className="form-label" htmlFor="tx-custom-cat">Custom Category Name</label>
+                <input
+                  id="tx-custom-cat"
+                  type="text"
+                  className="form-input"
+                  placeholder="Enter custom category"
+                  value={form.customCategory}
+                  onChange={(e) => set('customCategory', e.target.value)}
+                />
+              </div>
+            )}
+
             <div className="form-group">
               <label className="form-label" htmlFor="tx-desc">Description</label>
               <input
                 id="tx-desc"
                 type="text"
                 className="form-input"
-                placeholder="e.g., Lunch at restaurant"
+                placeholder={form.type === 'income' ? 'e.g., Monthly internship stipend' : 'e.g., Lunch at canteen'}
                 value={form.description}
                 onChange={(e) => set('description', e.target.value)}
                 style={{ borderColor: errors.description ? '#ef4444' : undefined }}
@@ -154,7 +243,21 @@ const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
               {errors.description && <span style={{ color: '#ef4444', fontSize: 12 }}>{errors.description}</span>}
             </div>
 
-            {/* Date & Payment row */}
+            <div className="form-group">
+              <label className="form-label" htmlFor="tx-party">
+                {form.type === 'income' ? 'Source of Income (optional)' : 'Merchant / Recipient (optional)'}
+              </label>
+              <input
+                id="tx-party"
+                type="text"
+                className="form-input"
+                placeholder={form.type === 'income' ? 'e.g., Employer, Parents, Client' : 'e.g., Swiggy, Amazon, Local Shop'}
+                value={form.type === 'income' ? form.source : form.merchant}
+                onChange={(e) => set(form.type === 'income' ? 'source' : 'merchant', e.target.value)}
+                maxLength={120}
+              />
+            </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <div className="form-group">
                 <label className="form-label" htmlFor="tx-date">Date</label>
@@ -169,13 +272,19 @@ const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
               </div>
               <div className="form-group">
                 <label className="form-label" htmlFor="tx-payment">Payment Method</label>
-                <select id="tx-payment" className="form-input" value={form.paymentMethod} onChange={(e) => set('paymentMethod', e.target.value)}>
-                  {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                <select
+                  id="tx-payment"
+                  className="form-input"
+                  value={form.paymentMethod}
+                  onChange={(e) => set('paymentMethod', e.target.value)}
+                >
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
                 </select>
               </div>
             </div>
 
-            {/* Notes */}
             <div className="form-group">
               <label className="form-label" htmlFor="tx-notes">Notes (optional)</label>
               <textarea
@@ -194,17 +303,11 @@ const TransactionModal = ({ onClose, onSaved, editTransaction = null }) => {
           <div className="modal-footer">
             <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? (
-                <>
-                  <div style={{ width: 16, height: 16, border: '2px solid rgba(255,255,255,0.3)', borderTopColor: 'white', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-                  Saving...
-                </>
-              ) : isEdit ? 'Save Changes' : 'Add Transaction'}
+              {loading ? 'Saving...' : isEdit ? 'Save Changes' : `Add ${form.type === 'income' ? 'Income' : 'Expense'}`}
             </button>
           </div>
         </form>
       </div>
-      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 };
